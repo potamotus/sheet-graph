@@ -13,7 +13,7 @@ graph.
 
 ![demo](docs/demo.gif)
 
-## Two tools
+## Three tools
 
 ### 1. `graph.py` – sheet-level Mermaid graph
 
@@ -25,6 +25,20 @@ Nodes are sheets (with formula counts), edges are cross-sheet references with
 weights. Mutual pairs draw the weaker direction dashed – display copies and
 t−1 lags are visible at a glance instead of looking like circular references.
 Output is a Markdown file with a Mermaid block plus the full edge list.
+
+### 1b. `graph_view.py` – interactive sheet-level window
+
+```bash
+python3 graph_view.py <name>_graph.md [-o out.html]
+```
+
+Turns the `graph.py` Markdown into a self-contained HTML window: the whole
+model laid out left-to-right by calculation order (like a Mermaid flowchart),
+node size = formula count, every edge weighted. It stays readable by being
+focus-driven – a faint skeleton by default, then hover a sheet to light up its
+outgoing (blue) and incoming (orange) links with legible weight pills, click to
+pin it and list both directions in a side panel. Back-edges (the weaker side of
+a mutual pair) are drawn dashed below the row, so both weights stay visible.
 
 ### 2. `explore.py` + `viewer.html` – interactive cell explorer
 
@@ -65,6 +79,11 @@ python3 explore.py <url|id|file.xlsx> --serve [PORT] [--interval N]
 Local server re-reads the source every N seconds (default 20). The open page
 polls a version hash and shows a quiet "data changed – reload" pill; it never
 reloads under your cursor, and your current cell survives the refresh.
+
+The same server also serves the interactive sheet-level window at `/graph`,
+built from the very same fetch (no second read of the spreadsheet). The two
+pages are linked by "Sheet graph →" / "← Cell explorer" buttons and share one
+version hash, so the live mode covers both – no separate server needed.
 
 ## Setup for Google Sheets
 

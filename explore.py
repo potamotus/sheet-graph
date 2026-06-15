@@ -11,9 +11,10 @@ xlsx: openpyxl, два чтения (формулы + кэшированные �
 """
 import sys, os, re, json, argparse
 
-# Переиспользуем утилиты из соседнего скрипта
+# Переиспользуем утилиты из соседних скриптов
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from graph import find_key, col_letter
+from graph_view import TEMPLATE as GRAPH_TPL, sheets_to_payload
 
 
 # ---------------------------------------------------------------------------
@@ -399,17 +400,18 @@ def write_html(data, template_path, out_path):
 LIVE_MARKER = "/*__LIVE__*/false"
 
 
-def serve(port, interval, load_fn, template_path):
+def serve(port, interval, fetch_fn, template_path):
     import threading, hashlib, time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    state = {"v": "", "html": b""}
+    state = {"v": "", "cell": b"", "graph": b""}
     lock = threading.Lock()
 
     def refresh():
-        data = load_fn()
-        dj = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        v = hashlib.sha1(dj.encode()).hexdigest()[:12]
+        cell_data, (gtitle, gnodes, gedges) = fetch_fn()
+        cj = json.dumps(cell_data, ensure_ascii=False, separators=(",", ":"))
+        gj = json.dumps({"nodes": gnodes, "edges": gedges}, ensure_ascii=False)
+        v = hashlib.sha1((cj + "|" + gj).encode()).hexdigest()[:12]
         with lock:
             if v == state["v"]:
                 return False
@@ -417,9 +419,16 @@ def serve(port, interval, load_fn, template_path):
                 tpl = f.read()
             if MARKER not in tpl or LIVE_MARKER not in tpl:
                 sys.exit(f"В шаблоне {template_path} нет маркеров {MARKER} / {LIVE_MARKER}")
-            html = tpl.replace(MARKER, dj, 1).replace(LIVE_MARKER, f'"{v}"', 1)
+            cell_html = tpl.replace(MARKER, cj, 1).replace(LIVE_MARKER, f'"{v}"', 1)
+            nav = '<a class="navlink" href="/">← Проводник ячеек</a>'
+            graph_html = (GRAPH_TPL.replace("__TITLE__", gtitle)
+                          .replace("<!--NAV-->", nav)
+                          .replace("/*__DATA__*/null", gj, 1)
+                          .replace("/*__LIVE__*/false", f'"{v}"', 1)
+                          .replace("/*__INTERVAL__*/0", str(interval), 1))
             state["v"] = v
-            state["html"] = html.encode("utf-8")
+            state["cell"] = cell_html.encode("utf-8")
+            state["graph"] = graph_html.encode("utf-8")
             return True
 
     refresh()
@@ -440,7 +449,9 @@ def serve(port, interval, load_fn, template_path):
         def do_GET(self):
             with lock:
                 if self.path in ("/", "/index.html"):
-                    body, ct = state["html"], "text/html; charset=utf-8"
+                    body, ct = state["cell"], "text/html; charset=utf-8"
+                elif self.path == "/graph":
+                    body, ct = state["graph"], "text/html; charset=utf-8"
                 elif self.path == "/version":
                     body, ct = json.dumps({"v": state["v"]}).encode(), "application/json"
                 else:
@@ -455,8 +466,9 @@ def serve(port, interval, load_fn, template_path):
         def log_message(self, *a):
             pass
 
-    print(f"живой режим: http://127.0.0.1:{port} "
-          f"(проверка изменений каждые {interval} сек, Ctrl+C – стоп)")
+    print(f"живой режим: http://127.0.0.1:{port} (ячейки) "
+          f"и http://127.0.0.1:{port}/graph (граф листов) "
+          f"— проверка каждые {interval} сек, Ctrl+C – стоп")
     ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 
 
@@ -482,19 +494,28 @@ def main():
 
     src = args.source
     if os.path.exists(src) and src.lower().endswith((".xlsx", ".xlsm")):
-        def load_fn():
-            return build_data(*load_xlsx(src))
+        def raw_fn():
+            return load_xlsx(src)
     else:
         m = re.search(r"/d/([A-Za-z0-9_-]{20,})", src)
         sid = m.group(1) if m else src
-        def load_fn():
-            return build_data(*load_google(sid, args.max_cols, args.max_rows))
+        def raw_fn():
+            return load_google(sid, args.max_cols, args.max_rows)
+
+    def fetch_fn():
+        """Один fetch -> и страница ячеек, и граф листов (без второго обращения к источнику)."""
+        title, titles, sf, sfmt = raw_fn()
+        cell = build_data(title, titles, sf, sfmt)
+        sheets = {t: [c for row in sf.get(t, []) for c in row
+                      if isinstance(c, str) and c.startswith("=")] for t in titles}
+        nodes, edges = sheets_to_payload(sheets)
+        return cell, (title, nodes, edges)
 
     if args.serve is not None:
-        serve(args.serve, args.interval, load_fn, args.template)
+        serve(args.serve, args.interval, fetch_fn, args.template)
         return
 
-    data = load_fn()
+    data = build_data(*raw_fn())
 
     out = args.out or re.sub(r"[^\w.-]", "_", title)[:60] + "_explore.html"
     write_html(data, args.template, out)

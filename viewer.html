@@ -277,6 +277,7 @@
 
 <div id="topbar">
   <div id="brand"><span class="home" id="homeBtn">Проводник связей</span></div>
+  <a id="toGraph" href="graph" style="display:none;margin-left:14px;font-size:13px;color:#cdd3df;text-decoration:none;border:1px solid #2a2f3a;border-radius:8px;padding:6px 10px;white-space:nowrap">Граф листов →</a>
   <div id="crumbs"></div>
   <div id="searchWrap">
     <input id="search" type="text" placeholder="поиск: имя или адрес  ( / )" autocomplete="off">
@@ -1345,6 +1346,7 @@ renderCrumbs();
    при заходе данные всегда свежие. Текущая ячейка переживает перезагрузку. */
 const LIVE = /*__LIVE__*/false;
 if(LIVE){
+  { const tg=document.getElementById("toGraph"); if(tg) tg.style.display="inline-block"; }
   try{
     const st = JSON.parse(sessionStorage.getItem("sg_state")||"null");
     sessionStorage.removeItem("sg_state");
